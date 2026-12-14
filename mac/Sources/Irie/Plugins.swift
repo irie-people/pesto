@@ -64,16 +64,6 @@ struct PluginCommands: Commands {
                         if let pane = x.pane, x.isOn {
                             Button("Show in Right Sidebar", action: run { store.openPane(pane.id) })
                         }
-                        #if !NOFOUNDING
-                        // The charters also open as a map (ChartersGraph.swift).
-                        if p.name == "founding", x.name == "founding", x.isOn {
-                            Button("Open Charters Graph", action: run { openWindow(id: ChartersGraphWindow.id) })
-                        }
-                        // Common Schools opens as pies (CommonSchools.swift).
-                        if p.name == "founding", x.name == "schools", x.isOn {
-                            Button("Open Common Schools", action: run { openWindow(id: CommonSchoolsWindow.id) })
-                        }
-                        #endif
                         if x.switch != nil {
                             Toggle("On", isOn: Binding(get: { x.on }, set: { on in
                                 MainActor.assumeIsolated { store.setPlugin(p.name, part: x.name, on: on) }

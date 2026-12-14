@@ -71,8 +71,6 @@ internal/testutil 54 1
 internal/testutil/fakeagent 9 0
 internal/tmux 81 0
 internal/ui 85 0
-internal/vpn 79 0
-internal/variorum 85 0
 internal/vpn 80 0
 internal/winapp 75 0
 internal/winapp/fixture 27 0

@@ -209,6 +209,7 @@ type (
 	SpawnResult       = ipc.SpawnResult
 	CompleteArgs      = ipc.CompleteArgs
 	CompleteResult    = ipc.CompleteResult
+	Unrunnable        = ipc.Unrunnable
 	PreflightArgs     = ipc.PreflightArgs
 	PreflightResult   = ipc.PreflightResult
 	LocalArgs         = ipc.LocalArgs
@@ -536,6 +537,7 @@ const (
 	OpPane               = ipc.OpPane
 	OpCard               = ipc.OpCard
 	CardFileMax          = ipc.CardFileMax
+	CardPlugin           = ipc.CardPlugin
 	OpSizes              = ipc.OpSizes
 	SizeMax              = ipc.SizeMax
 	OpPeers              = ipc.OpPeers

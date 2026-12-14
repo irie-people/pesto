@@ -765,6 +765,11 @@ type GabrielResult struct {
 	Back    []GabrielSession `json:"back,omitempty"`    // the sessions of the focus that step back for the top now
 	Held    []GabrielSession `json:"held,omitempty"`    // the sessions he holds back, out of the focus
 	Apps    []GabrielApp     `json:"apps,omitempty"`    // the apps outside Irie he slowed
+	// Boosted are the sessions the user boosted (§4.3). While they work
+	// (BoostedWork) every other session steps back for them, whether the
+	// user is at the computer or away, which is no holding back of his.
+	Boosted     []GabrielSession `json:"boosted,omitempty"`
+	BoostedWork bool             `json:"boosted_work,omitempty"`
 }
 
 // GabrielSession is a session in Gabriel's report.
@@ -1419,6 +1424,17 @@ type CompleteArgs struct {
 type CompleteResult struct {
 	Items []string `json:"items"`
 	Notes []string `json:"notes,omitempty"` // one per item
+	// Unrunnable are the local models a + token names that no task can run
+	// on, each with why, so that a list can show every model: apart from
+	// Items, since Tab never completes to one and a task that names one is
+	// refused.
+	Unrunnable []Unrunnable `json:"unrunnable,omitempty"`
+}
+
+// Unrunnable is a local model no task can run on, and why.
+type Unrunnable struct {
+	Item string `json:"item"` // as a + word names it, such as +ollama:embed:latest
+	Note string `json:"note"` // why it cannot run, then what it takes in memory
 }
 
 // PreflightArgs check a local profile's model before a spawn (DESIGN §6.1).
@@ -1490,7 +1506,11 @@ type LocalModel struct {
 	Fits     bool   `json:"fits"`             // Need is within the budget
 	Why      string `json:"why,omitempty"`    // why a coding agent cannot run on it, such as no tools
 	Remote   bool   `json:"remote,omitempty"` // a cloud model
-	About    string `json:"about,omitempty"`  // what it is, for a model Irie suggests, such as "Qwen3.8-27B, ternary"
+	// Uncapped: it runs on Ollama's MLX engine, whose memory Irie cannot
+	// cap. Irie never picks it on its own, and a task that names it runs
+	// with a warning.
+	Uncapped bool   `json:"uncapped,omitempty"`
+	About    string `json:"about,omitempty"` // what it is, for a model Irie suggests, such as "Qwen3.8-27B, ternary"
 }
 
 // RateArgs rate a session's work, which teaches the router (DESIGN §6.4).
@@ -2062,7 +2082,8 @@ const (
 	FramePing = "ping"
 	// FrameCard asks the Mac app to show a card of Kind beside the session
 	// ID (OpCard), a code card with the file Path open at Line and Col when
-	// it has them. Only the app's subscriptions get it.
+	// it has them, a plugin's card with its web pane Pane at Address. Only
+	// the app's subscriptions get it.
 	FrameCard = "card"
 )
 
@@ -2084,6 +2105,8 @@ type Frame struct {
 	Path     string           `json:"path,omitempty"`     // card: a code card's file
 	Line     int              `json:"line,omitempty"`     // card: a code card's cursor line, from 1
 	Col      int              `json:"col,omitempty"`      // card: a code card's cursor column, from 1
+	Pane     string           `json:"pane,omitempty"`     // card: a plugin card's web pane, PLUGIN.PANE
+	Address  string           `json:"address,omitempty"`  // card: the page a plugin card opens, on its pane's origin
 
 	Conversation *Conversation `json:"conversation,omitempty"` // conversation
 	Screen       *Screen       `json:"screen,omitempty"`       // screen
@@ -2209,13 +2232,15 @@ func (f Frame) MarshalJSON() ([]byte, error) {
 		}{f.T, sc})
 	case FrameCard:
 		return json.Marshal(struct {
-			T    string `json:"t"`
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-			Path string `json:"path,omitempty"`
-			Line int    `json:"line,omitempty"`
-			Col  int    `json:"col,omitempty"`
-		}{f.T, f.ID, f.Kind, f.Path, f.Line, f.Col})
+			T       string `json:"t"`
+			ID      string `json:"id"`
+			Kind    string `json:"kind"`
+			Path    string `json:"path,omitempty"`
+			Line    int    `json:"line,omitempty"`
+			Col     int    `json:"col,omitempty"`
+			Pane    string `json:"pane,omitempty"`
+			Address string `json:"address,omitempty"`
+		}{f.T, f.ID, f.Kind, f.Path, f.Line, f.Col, f.Pane, f.Address})
 	}
 	return nil, fmt.Errorf("ipc: unknown frame type %q", f.T)
 }

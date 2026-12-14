@@ -156,6 +156,8 @@ type Core struct {
 	hues       map[string]int        // the colours the core gave the sessions, the closed ones' too (hue.go)
 	layout     map[string]string     // the layout options' copy in the state folder, as last written (layout.go)
 	bg         map[int]bgProc        // the processes Irie put in the background, by pid (priority.go)
+	push       pushState             // whether the promoted sessions work, so that the others step back (priority.go)
+	strays     strayState            // what finds the jobs a tree in the background let go (priority.go)
 	gab        gabState              // what Gabriel sees and holds back (gabriel.go)
 	tune       gabTune               // Gabriel's nights: his own lines and the last note (gabtune.go)
 	zen        zenState              // your zen, and zen as the app shows it (zen.go)
@@ -1381,8 +1383,7 @@ func (c *Core) Call(op string, raw json.RawMessage) (any, error) {
 		if err := decode(raw, &a); err != nil {
 			return nil, err
 		}
-		items, notes := c.complete(a.Text)
-		return ipc.CompleteResult{Items: items, Notes: notes}, nil
+		return c.complete(a.Text), nil
 	case ipc.OpFlip:
 		return c.flip()
 	case ipc.OpForward:

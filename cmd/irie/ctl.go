@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -25,7 +26,7 @@ import (
 const ctlUsage = `usage: ` + brand.Slug + ` ctl <command>
 
   ` + brand.Slug + ` ctl list [--json]                 the sessions and their states
-  ` + brand.Slug + ` ctl spawn [--wait] [--force] [--top] [--cwd DIR] [--name NAME] [--space NAME] [--group NAME] [@REPO[!]] [+PROFILE] TASK...
+  ` + brand.Slug + ` ctl spawn [--wait] [--force] [--top] [--cwd DIR] [--name NAME] [--space NAME] [--group NAME] [--lead SESSION|none] [@REPO[!]] [+PROFILE] TASK...
                                          start a task and print its session id,
                                          starting ` + brand.Name + ` if needed. @REPO runs it in
                                          a new worktree of that repo, @REPO! in the
@@ -43,7 +44,11 @@ const ctlUsage = `usage: ` + brand.Slug + ` ctl <command>
                                          space, made when none has it (else it goes
                                          in the group of the session this runs in);
                                          --top sends it to the top, first in
-                                         Pinned, and boosts it
+                                         Pinned, and boosts it. Run in a session,
+                                         it goes under that session, which the
+                                         sidebars draw it under, as its helpers;
+                                         --lead puts it under another, by id or
+                                         name, and --lead none under none
   ` + brand.Slug + ` ctl input [--json] [--top] [--session SESSION] TEXT...
                                          type to ` + brand.Name + ` as into a task bar, and
                                          print what it says: a task with its @
@@ -98,7 +103,7 @@ const ctlUsage = `usage: ` + brand.Slug + ` ctl <command>
                                          it on your OK; mine N tells him a startup
                                          item is yours; on and off turn him on or
                                          off (arch.raphael.on)
-` + councilUsage + lessonsUsage + `  ` + brand.Slug + ` ctl trod [on|off|now [--until HH:MM]|stop] [--json]
+` + councilUsage + lessonsUsage + sleepHelp + agentsHelp + `  ` + brand.Slug + ` ctl trod [on|off|now [--until HH:MM]|stop] [--json]
                                          the trod bot: whether it works now,
                                          the rules and guidelines it gives each
                                          agent it sends on, and what it did
@@ -146,6 +151,18 @@ const ctlUsage = `usage: ` + brand.Slug + ` ctl <command>
   ` + brand.Slug + ` ctl send SESSION TEXT...          type a message to a session's agent, by
                                          id or name, as a person would; TEXT -
                                          reads stdin
+  ` + brand.Slug + ` ctl forward WORDS SESSION|new [+PROFILE] [@REPO[!]] [--space NAME] [--lead SESSION] [--why TEXT...]
+                                         hand on the user's words that came
+                                         through the front door, by their id,
+                                         to a session, by id or name, or to a
+                                         new one, as the user's own (DESIGN
+                                         §4.25)
+  ` + brand.Slug + ` ctl reroute WORDS|SESSION SESSION|new [+PROFILE] [@REPO[!]] [--space NAME] [--lead SESSION]
+                                         move a request that came through the
+                                         front door, by its words' id or the
+                                         session it is in, to another session
+                                         or a new one: yours to do, never an
+                                         agent's (DESIGN §4.25)
   ` + brand.Slug + ` ctl continue SESSION              send a session's agent on, by id or
                                          name: type "continue" and Enter, only
                                          while its prompt shows with nothing
@@ -238,6 +255,8 @@ func ctl(args []string) error {
 		return ctlZen(args[1:])
 	case "charters", "founding":
 		return ctlFounding(args[1:])
+	case "schools":
+		return ctlSchools(args[1:])
 	case "trod":
 		return ctlTrod(args[1:])
 	case "gabriel":
@@ -248,6 +267,10 @@ func ctl(args []string) error {
 		return ctlCouncil(args[1:])
 	case "lessons", "lesson":
 		return ctlLessons(args[1:])
+	case "sleep":
+		return ctlSleep(args[1:])
+	case "agents":
+		return ctlAgents(args[1:])
 	case "arch":
 		return ctlArch(args[1:])
 	case "show":
@@ -258,6 +281,10 @@ func ctl(args []string) error {
 		return ctlConversation(args[1:])
 	case "send":
 		return ctlSend(args[1:])
+	case "forward":
+		return ctlForward(args[1:])
+	case "reroute":
+		return ctlReroute(args[1:])
 	case "continue":
 		return ctlContinue(args[1:])
 	case "flip":
@@ -296,6 +323,10 @@ func ctl(args []string) error {
 		return ctlGroup(args[1:])
 	case "ungroup":
 		return ctlUngroup(args[1:])
+	case "lead":
+		return ctlLead(args[1:])
+	case "unlead":
+		return ctlUnlead(args[1:])
 	case "nest":
 		return ctlNest(args[1:])
 	case "spaces":
@@ -353,9 +384,23 @@ func ctlList(args []string) error {
 
 // printList prints the list as text, in the sidebars' order: the sessions
 // that are not parked, then the parked ones, each paired machine's and
-// those that run outside Irie, each under a heading of their own.
+// those that run outside Irie, each under a heading of their own. A session
+// under a lead comes just after it, its name a step in for each lead above
+// it, as the sidebars draw it (DESIGN §4.1, "Under a lead").
 func printList(w io.Writer, r ipc.ListResult) error {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	lead := map[string]string{}
+	for _, s := range r.Sessions {
+		lead[s.ID] = s.Lead
+	}
+	// depth is how many leads are above id, bounded as the core bounds them.
+	depth := func(id string) int {
+		n := 0
+		for l := lead[id]; l != "" && n < ipc.MaxLeadDepth; l = lead[l] {
+			n++
+		}
+		return n
+	}
 	rows := func(list []ipc.Session) {
 		fmt.Fprintln(tw, "SESSION\tSTATE\tNAME\tDETAIL")
 		for _, s := range list {
@@ -369,7 +414,11 @@ func printList(w io.Writer, r ipc.ListResult) error {
 			if l := s.Lock; l != nil && l.Words != "" {
 				detail = strings.TrimPrefix(detail+" · "+l.Words, " · ")
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.ID, s.State, s.Name, detail)
+			name := s.Name
+			if d := depth(s.ID); d > 0 {
+				name = strings.Repeat("  ", d-1) + "└ " + name
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.ID, s.State, name, detail)
 		}
 	}
 	var rest, parked []ipc.Session
@@ -597,6 +646,7 @@ func ctlSpawn(args []string) error {
 	space := fs.String("space", "", "start the session in the space of this name, made when none has it")
 	group := fs.String("group", "", "put the session in the group of this name, made when none has it")
 	top := fs.Bool("top", false, "send the session to the top: first in Pinned, and boosted")
+	lead := fs.String("lead", "", "put the session under this session, by id or name (else under the one this runs in), or none")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -616,7 +666,7 @@ func ctlSpawn(args []string) error {
 		task = string(b)
 	}
 	if strings.TrimSpace(task) == "" {
-		return errors.New("usage: " + brand.Slug + " ctl spawn [--wait] [--force] [--top] [--cwd DIR] [--name NAME] [--space NAME] [--group NAME] [@REPO[!]] [+PROFILE] TASK...")
+		return errors.New("usage: " + brand.Slug + " ctl spawn [--wait] [--force] [--top] [--cwd DIR] [--name NAME] [--space NAME] [--group NAME] [--lead SESSION|none] [@REPO[!]] [+PROFILE] TASK...")
 	}
 	if *cwd != "" && a.Repo != "" {
 		return errors.New("--cwd runs a task in place, so it cannot go with @REPO")
@@ -640,8 +690,11 @@ func ctlSpawn(args []string) error {
 	a.Task, a.Cwd, a.Name, a.Force, a.Group, a.Top = task, dir, *name, *force, strings.TrimSpace(*group), *top
 	a.Space = strings.TrimSpace(*space)
 	// An agent's spawn goes beside its own session when ui.new_tabs is
-	// next.
+	// next, and under it (DESIGN §4.1, "Under a lead").
 	a.After = os.Getenv(brand.Env("SESSION"))
+	if a.Lead, err = spawnLead(p.Socket(), *lead, a.After); err != nil {
+		return err
+	}
 	var r ipc.SpawnResult
 	if err := ipc.Call(p.Socket(), spawnTimeout, ipc.OpSpawn, a, &r); err != nil {
 		return err
@@ -652,6 +705,22 @@ func ctlSpawn(args []string) error {
 	}
 	// The core marks a spawn stalled at the ready timeout, within a tick.
 	return waitReady(p.Socket(), r.Session.ID, cfg.Spawn.ReadyTimeout+5*time.Second)
+}
+
+// spawnLead is the session a spawn goes under: the one flag names, by id
+// or name, none for "none", or with no flag own, the session it runs in.
+func spawnLead(sock, flag, own string) (string, error) {
+	switch flag = strings.TrimSpace(flag); {
+	case flag == "":
+		return own, nil
+	case strings.EqualFold(flag, "none"):
+		return "", nil
+	}
+	var l ipc.ListResult
+	if err := ipc.Call(sock, 5*time.Second, ipc.OpList, nil, &l); err != nil {
+		return "", err
+	}
+	return sessionTarget("spawn", []string{flag}, "", l.Sessions)
 }
 
 // waitReady waits until a new session leaves starting, and fails unless
@@ -815,6 +884,140 @@ func conversationLine(it ipc.Item) string {
 	return line
 }
 
+// ctlForward hands on words that came through the front door (DESIGN
+// §4.25), by their id, to a session, named by id or name, or to a new one.
+// The session that runs it names itself, as only the one the words went to
+// may hand them on.
+// wordsID is the shape of the id of words that came through the front
+// door: "w" and 12 base32 characters, as a session's id has "s".
+var wordsID = regexp.MustCompile(`^w[0-9a-hjkmnp-tv-z]{12}$`)
+
+// ctlReroute moves a request that came through the front door: the
+// user's own routing, which the core refuses from an agent.
+func ctlReroute(args []string) error {
+	usage := errors.New("usage: " + brand.Slug + " ctl reroute WORDS|SESSION SESSION|new [+PROFILE] [@REPO[!]] [--space NAME] [--lead SESSION]")
+	var a ipc.RerouteArgs
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		switch f := args[i]; {
+		case f == "--space" || f == "--lead":
+			if i+1 >= len(args) {
+				return usage
+			}
+			if f == "--space" {
+				a.Space = args[i+1]
+			} else {
+				a.Lead = args[i+1]
+			}
+			i++
+		case len(f) > 1 && f[0] == '+':
+			a.Profile = f[1:]
+		case len(f) > 1 && f[0] == '@':
+			a.Repo, a.InPlace = strings.TrimSuffix(f[1:], "!"), strings.HasSuffix(f, "!")
+		default:
+			rest = append(rest, f)
+		}
+	}
+	if len(rest) != 2 {
+		return usage
+	}
+	sock, err := socket()
+	if err != nil {
+		return err
+	}
+	if wordsID.MatchString(rest[0]) {
+		a.Words = rest[0]
+	} else {
+		ids, err := groupTargets(sock, "reroute", rest[:1])
+		if err != nil {
+			return err
+		}
+		a.Session = ids[0]
+	}
+	a.To = rest[1]
+	if a.To != ipc.ForwardTo {
+		ids, err := groupTargets(sock, "reroute", []string{a.To})
+		if err != nil {
+			return err
+		}
+		a.To = ids[0]
+	}
+	if a.Lead != "" {
+		ids, err := groupTargets(sock, "reroute", []string{a.Lead})
+		if err != nil {
+			return err
+		}
+		a.Lead = ids[0]
+	}
+	var r ipc.RerouteResult
+	if err := ipc.Call(sock, 10*time.Minute, ipc.OpReroute, a, &r); err != nil {
+		return err
+	}
+	fmt.Printf("Moved “%s” to %s (%s).\n", r.Title, r.Session.Name, r.Session.ID)
+	if r.Untold != "" {
+		fmt.Printf("%s wasn’t told: %s.\n", r.Left, r.Untold)
+	}
+	return nil
+}
+
+func ctlForward(args []string) error {
+	usage := errors.New("usage: " + brand.Slug + " ctl forward WORDS SESSION|new [+PROFILE] [@REPO[!]] [--space NAME] [--lead SESSION] [--why TEXT...]")
+	var a ipc.ForwardArgs
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		switch f := args[i]; {
+		case f == "--space" || f == "--lead":
+			if i+1 >= len(args) {
+				return usage
+			}
+			if f == "--space" {
+				a.Space = args[i+1]
+			} else {
+				a.Lead = args[i+1]
+			}
+			i++
+		case f == "--why":
+			a.Why = strings.Join(args[i+1:], " ")
+			i = len(args)
+		case len(f) > 1 && f[0] == '+':
+			a.Profile = f[1:]
+		case len(f) > 1 && f[0] == '@':
+			a.Repo, a.InPlace = strings.TrimSuffix(f[1:], "!"), strings.HasSuffix(f, "!")
+		default:
+			rest = append(rest, f)
+		}
+	}
+	if len(rest) != 2 {
+		return usage
+	}
+	a.Words, a.To = rest[0], rest[1]
+	sock, err := socket()
+	if err != nil {
+		return err
+	}
+	if a.To != ipc.ForwardTo {
+		ids, err := groupTargets(sock, "forward", []string{a.To})
+		if err != nil {
+			return err
+		}
+		a.To = ids[0]
+	}
+	if a.Lead != "" {
+		ids, err := groupTargets(sock, "forward", []string{a.Lead})
+		if err != nil {
+			return err
+		}
+		a.Lead = ids[0]
+	}
+	a.From = os.Getenv(brand.Env("SESSION"))
+	var r ipc.ForwardResult
+	if err := ipc.Call(sock, 10*time.Minute, ipc.OpForward, a, &r); err != nil {
+		return err
+	}
+	fmt.Printf("%s: %s\n", r.Session.ID, r.Session.Name)
+	return nil
+}
+
 // ctlSend types TEXT to the agent of SESSION, named by id or name, as close
 // and park take it: an agent that started another names it as it named it.
 func ctlSend(args []string) error {
@@ -837,7 +1040,8 @@ func ctlSend(args []string) error {
 	if err != nil {
 		return err
 	}
-	return ipc.Call(sock, 10*time.Second, ipc.OpSend, ipc.SendArgs{Session: ids[0], Text: text}, nil)
+	// An agent's message is its own, not the user's (DESIGN §4.25).
+	return ipc.Call(sock, 10*time.Second, ipc.OpSend, ipc.SendArgs{Session: ids[0], Text: text, From: os.Getenv(brand.Env("SESSION"))}, nil)
 }
 
 // ctlContinue sends the agent of SESSION, by id or name, on.

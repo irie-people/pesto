@@ -12,7 +12,7 @@ Every page opens with its title and then its picture, before any text. Home puts
 
 | Page | File | Picture | What it says |
 |---|---|---|---|
-| Home | `index.html` | The intro, a film of the Mac app | The definition of "irie". The tagline, "You are your own best tool." What Irie is, in one sentence. Then the four reasons from the README, each with a line on what is true today |
+| Home | `index.html` | The intro, a film of the Mac app | The definition of "irie". The tagline, "Free yourself." What Irie is, in one sentence. Then the four reasons from the README, each with a line on what is true today |
 | What Irie is | `what-irie-is.html` | Your computer holding all of Irie, with one arrow out: from the agents to their AI companies | Added on 2026-10-27, first in the navigation so it is one click from every page. Everything, in full: what Irie does and never does, its parts, the programs it runs, every file it keeps and for how long, what it sends and where, what it does to agents and the three `[Irie]` notes word for word, what isn't built yet, who makes it, and commands to check each claim |
 | How it works | `how-it-works.html` | You, Irie, tmux, agents and worktrees | You type a task; Irie starts an agent in tmux; Enter shows it live; hooks tell Irie how it is doing; what the colours mean; worktrees and profiles; what stays on your computer |
 | Get started | `get-started.html` | How a spawn line reads | There is nothing to install yet. What you will need, and four steps of what using Irie will look like |
@@ -77,7 +77,7 @@ Recordings are films of the Mac app from the docs/demo sandbox ([docs/demo/READM
 - **Buttons and marks.** One prominent button per view, in the accent's fill with its own ink; any other is soft, a card with a hairline. Both are round and 48 px tall. The page you are on is a pill in the selection's colour, in the bar and in the docs' list. The sun means "now": a milestone in progress, on the roadmap and in its tags. Built is done's fill, Planned an outline that links to its milestone. A state is its glyph in its colour on a card, as Roots' state marks are (components §2.1).
 - **Shapes.** Spacing on a 4 px grid, in 0.25rem steps. Corners by size: 14 px for boxes and films, 12 px for code, 8 px for small controls, round for buttons, pills and tags; only the roadmap's milestones keep a numbered circle, and other lists use plain numbers. These follow Roots and an audit with unslop (PROVENANCE.md).
 - **The bar.** From a tablet's width it stays at the top of the window, see-through and blurred, and a jump to a heading leaves room for it. On a phone it scrolls away with the page.
-- **Nothing third-party.** Static HTML and one stylesheet. No JavaScript, no build step, no web fonts, no trackers or analytics.
+- **Nothing third-party.** Static HTML and one stylesheet. No JavaScript, no build step, no web fonts, no trackers or analytics. One page is the exception, at the owner's word on 2026-11-24 ("then use js idc"): `site/charters/index.html`, the Charters Graph, which needs its script to be a map. It is the app's own page, one file that loads nothing from elsewhere (its Content Security Policy allows nothing), with no trackers and no storage but the view in sessionStorage; `go run ./tools/charters` writes it, and a test fails while it is stale.
 - **Status marks.** "Built" for what is on main, which is not the same as released: there is no release yet, only building from source. "Planned" for the rest, linking to its milestone on the roadmap.
 
 ## Writing

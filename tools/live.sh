@@ -22,6 +22,8 @@
 # fails leaves the install in place and says why.
 #
 #   tools/live.sh             install this checkout
+#   tools/live.sh --no-app    install it but leave Irie.app as it is, on a Mac
+#                             that can't build the app (no Xcode)
 #   tools/live.sh --rollback  swap the previous irie back in
 set -eu
 cd "$(git rev-parse --show-toplevel)"
@@ -119,10 +121,31 @@ running() { "$1" ctl list >/dev/null 2>&1; }
 # agents lists every agent pane with its process, so that an install can
 # show it disturbed none (DESIGN §2.1, principle 6). The name comes last and
 # only names the agent in a report: a row's name may change meanwhile, as
-# when Claude Code titles a new session (DESIGN §4.2).
+# when Claude Code titles a new session (DESIGN §4.2). A dead pane's pid
+# is 0: tmux 3.8 gives it none, and an empty field would shift the rest.
+#
+# A pane's own process is the host, which outlives its agent and puts a
+# shell in the pane once the agent ends (internal/host), so the host's pid
+# alone would pass an agent killed during the install. The pid field is
+# therefore "host/agent@start": the agent is the host's child that leads a
+# process group of its own, as the core finds it (agentOf), and its start
+# time keeps a reused pid from passing for the same process. A host that
+# runs nothing, as a dead pane's, has "host/-".
 agents() {
-	tmux -L "${sock:-$BRAND_SLUG}" list-panes -a -f '#{==:#{@irie_role},agent}' \
-		-F '#{pane_id} #{pane_pid} #{pane_dead} #{@irie_name}' 2>/dev/null | sort || true
+	panes=$(tmux -L "${sock:-$BRAND_SLUG}" list-panes -a -f '#{==:#{@irie_role},agent}' \
+		-F '#{pane_id} #{?pane_pid,#{pane_pid},0} #{pane_dead} #{@irie_name}' 2>/dev/null) || true
+	[ -n "$panes" ] || return 0
+	{ ps -A -o pid= -o ppid= -o pgid= -o stat= -o lstart= 2>/dev/null; echo --; printf '%s\n' "$panes"; } | awk '
+		$0 == "--" { rows = 1; next }
+		!rows {
+			if ($1 == $3 && $2 > 0 && $4 !~ /^Z/ && (!($2 in low) || $1 + 0 < low[$2])) {
+				low[$2] = $1 + 0; s = $1 "@" $5
+				for (i = 6; i <= NF; i++) s = s "-" $i
+				kid[$2] = s
+			}
+			next
+		}
+		{ $2 = $2 "/" (($2 in kid) ? kid[$2] : "-"); print }' | sort
 }
 
 mkdir -p "$data/bin"
@@ -245,6 +268,14 @@ catch_up() {
 	IRIE_LIVE_MERGES=$((n + 1)) exec sh tools/live.sh
 }
 
+# --no-app is kept in the environment, so the run again after a catch-up's
+# merge keeps it.
+if [ "${1:-}" = --no-app ]; then
+	IRIE_LIVE_NO_APP=1
+	export IRIE_LIVE_NO_APP
+	shift
+fi
+
 if [ "${1:-}" = --rollback ]; then
 	take_lock 600
 	if [ ! -e "$bin.prev" ]; then
@@ -316,11 +347,15 @@ if [ -n "$code" ]; then
 	sh tools/heavy.sh $$ live
 fi
 
-# Irie.app builds while the tests run, not after them.
+# Irie.app builds while the tests run, not after them. With --no-app the app
+# stays as it is, its stamp too, so the next install with it builds the app.
 newapp=
+appleft=
 if [ "$(uname)" = Darwin ] && [ -d mac ] && { [ -d "$app" ] || [ -n "$(app_pids)" ]; }; then
 	built=$(cat "$appstamp" 2>/dev/null || true)
-	if [ ! -d "$app" ] || [ -z "$built" ] || ! git diff --quiet "$built" HEAD -- mac tools/mkicon 2>/dev/null; then
+	if [ -n "${IRIE_LIVE_NO_APP:-}" ]; then
+		appleft=1
+	elif [ ! -d "$app" ] || [ -z "$built" ] || ! git diff --quiet "$built" HEAD -- mac tools/mkicon 2>/dev/null; then
 		newapp="mac/build/$BRAND_NAME.app"
 		# An install that stopped after building, as at a full lock queue,
 		# leaves the app beside a note of the sources it was built from, the
@@ -505,14 +540,15 @@ fi
 git update-ref refs/heads/live "$head"
 
 # Every agent must still run the process it ran before the install: the
-# same pane, pid and dead flag, whatever its name is now.
+# same pane, host, agent, agent's start time and dead flag, whatever its
+# name is now.
 after=$(agents)
 changed=$(printf '%s\n' "$before" | while read -r pane pid dead name; do
 	if [ -n "$pane" ] && ! printf '%s\n' "$after" | grep -qE "^$pane $pid $dead( |\$)"; then echo "$pane $pid $dead $name"; fi
 done)
 if [ -n "$changed" ]; then
 	say "an agent's process changed during the install, which must never happen (DESIGN §2.1, principle 6):"
-	printf '%s\n' "$changed" | while read -r pane pid dead name; do say "  $name: pane $pane, pid $pid, dead $dead before"; done
+	printf '%s\n' "$changed" | while read -r pane pid dead name; do say "  $name: pane $pane, host/agent $pid, dead $dead before"; done
 	exit 1
 fi
 
@@ -528,6 +564,8 @@ if [ -n "$pids" ]; then
 	say "$BRAND_NAME.app is rebuilt and relaunched"
 elif [ -n "$newapp" ]; then
 	say "$BRAND_NAME.app is rebuilt in $app"
+elif [ -n "$appleft" ]; then
+	say "$BRAND_NAME.app is left as it was (--no-app)"
 fi
 
 # The push comes last, so that a slow or refused one never holds back the

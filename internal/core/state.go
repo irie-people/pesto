@@ -80,6 +80,7 @@ type track struct {
 	pinned   bool         // ui.pinned, until ui.unpinned
 	space    string       // the space of the last ui.spaced (spaces.go)
 	group    string       // the group of the last ui.grouped (groups.go)
+	lead     string       // the session of the last ui.led, which it is under (leads.go)
 
 	// The session's transcripts, then its finished subagents', in the
 	// order the hooks named them: what the token tally reads. own are the
@@ -337,6 +338,8 @@ func (t *track) apply(e event.Event) {
 		t.space = e.Str("space")
 	case event.UIGrouped:
 		t.group = e.Str("group")
+	case event.UILed:
+		t.lead = e.Str("lead")
 	}
 }
 
@@ -497,6 +500,14 @@ func (t *track) live() string {
 	// A session Irie has no events for, such as one started before it read
 	// hooks, is alive and so taken to be working.
 	return ipc.StateWorking
+}
+
+// waitingOnOwner says whether the session is parked waiting on the user for
+// an answer: a turn that asked, or one that stalled. Such a card never holds
+// its agent's night back (DESIGN §4.25), so one unanswered question costs
+// the agent neither its night nor those after it in the user's order.
+func (t *track) waitingOnOwner() bool {
+	return len(t.needs) > 0 || t.stalled != nil
 }
 
 // describe fills a row's state, reason, detail, tail and exit code, and

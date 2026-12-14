@@ -3,6 +3,7 @@ package ipc
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -230,9 +231,13 @@ type Session struct {
 	Branch   string    `json:"branch,omitempty"`   // the worktree's branch
 	Copied   []string  `json:"copied,omitempty"`   // the local files copied into the worktree
 	Profile  string    `json:"profile,omitempty"`
-	VendorID string    `json:"vendor_id,omitempty"`
-	Pane     string    `json:"pane,omitempty"`
-	Shown    bool      `json:"shown,omitempty"`
+	// As is the named agent of the user's the session runs as, as its
+	// card shows it: its icon and called name, such as "⚒️ Wren"
+	// (DESIGN §4.25); "" for none.
+	As       string `json:"as,omitempty"`
+	VendorID string `json:"vendor_id,omitempty"`
+	Pane     string `json:"pane,omitempty"`
+	Shown    bool   `json:"shown,omitempty"`
 	// Subagents are the session's running subagents, oldest first.
 	Subagents []Subagent `json:"subagents,omitempty"`
 	// Team is the session's teammates, each in a terminal pane of its own
@@ -267,6 +272,7 @@ type Session struct {
 	Pinned   bool       `json:"pinned,omitempty"`   // in the Pinned group at the top of the list
 	Space    string     `json:"space,omitempty"`    // the space it is in (spaces.go); "" for the first
 	Group    string     `json:"group,omitempty"`    // the group it is in (groups.go); "" for none
+	Lead     string     `json:"lead,omitempty"`     // the session it is under, while that is open and in its place (leads.go)
 	Priority int        `json:"priority,omitempty"` // 1 while it is promoted
 	Frozen   *time.Time `json:"frozen,omitempty"`   // when it was frozen, while it is
 	Freezing bool       `json:"freezing,omitempty"` // frozen, but its agent runs until its next tool call
@@ -479,6 +485,76 @@ type TrodHand struct {
 // one as it comes, so a new arch agent needs no change to any client.
 type ArchResult struct {
 	Agents []ArchAgent `json:"agents"`
+	Sleep  *ArchSleep  `json:"sleep,omitempty"` // their sleep, `irie ctl sleep`
+}
+
+// ArchSleep is the arch agents' sleep (DESIGN §4.11): once a night, in the
+// trod bot's hours (trod.start to trod.end) once the user has been away
+// trod.away, each gets better at his job with plain code and the local
+// models on this computer, at no tokens. A night job, such as Mikael's
+// training, runs in it through `irie ctl sleep --turn`.
+type ArchSleep struct {
+	Asleep bool      `json:"asleep"`          // they sleep now
+	Night  time.Time `json:"night"`           // the night it is, or the last one: when its hours start
+	Until  time.Time `json:"until"`           // when that night's hours end
+	Away   string    `json:"away,omitempty"`  // how long the user must have been away first, such as "15m"
+	Idle   string    `json:"idle,omitempty"`  // since the user's last keyboard or mouse input, when read
+	Model  string    `json:"model,omitempty"` // the local model they sleep with, "" for the best that fits
+	// Turn is the night job that has the machine now, when one has: one at
+	// a time, so two never load models at once.
+	Turn     *SleepTurn `json:"turn,omitempty"`
+	Sleepers []Sleeper  `json:"sleepers"` // each arch agent and night job, and his last night
+	// Order is the user's order of the nights (night_order, DESIGN §4.25),
+	// the first first: the named agents' and the arch agents' that have
+	// one. The rest sleep after them, the arch agents first (Place).
+	Order []string `json:"order,omitempty"`
+}
+
+// SleepTurn is the night job that has the turn on the machine.
+type SleepTurn struct {
+	Name  string    `json:"name"`
+	PID   int       `json:"pid,omitempty"`
+	Since time.Time `json:"since"`
+}
+
+// Sleeper is an arch agent, or a night job, in their sleep.
+type Sleeper struct {
+	Name  string    `json:"name"`           // gabriel, raphael and raguel, or a night job's name
+	Job   bool      `json:"job,omitempty"`  // a night job run by `irie ctl sleep --turn`, not the core
+	Night time.Time `json:"night,omitzero"` // the night he last slept
+	Note  string    `json:"note,omitempty"` // what came of it, in a line
+	// Due says the sleeper's night may begin in the night under way: an
+	// arch agent who sleeps in it and has not yet, or a named agent whose
+	// night is not spent and not held back. A night after it in the order
+	// waits for it (ArchSleep.Ahead).
+	Due bool `json:"due,omitempty"`
+}
+
+// Place is name's place in the night's order (DESIGN §4.25): its place in
+// Order, the user's; after those, an arch agent's own sleep, own; then the
+// rest. A night waits while one with a lower place may begin.
+func (s ArchSleep) Place(name string, own bool) int {
+	if i := slices.Index(s.Order, name); i >= 0 {
+		return i
+	}
+	if own {
+		return len(s.Order)
+	}
+	return len(s.Order) + 1
+}
+
+// Ahead are the sleepers whose nights may begin and come before name's in
+// the night's order, whom its night waits for; own says name is an arch
+// agent's own sleep, as a sleeper that is no Job is.
+func (s ArchSleep) Ahead(name string, own bool) []Sleeper {
+	me := s.Place(name, own)
+	var ahead []Sleeper
+	for _, x := range s.Sleepers {
+		if x.Due && x.Name != name && s.Place(x.Name, !x.Job) < me {
+			ahead = append(ahead, x)
+		}
+	}
+	return ahead
 }
 
 // ArchAgent is one arch agent as a client shows him.
@@ -928,6 +1004,16 @@ type Header struct {
 	// Tells is the news the arch agents tell the person once, which no
 	// client has shown yet, oldest first (Tell).
 	Tells []Tell `json:"tells,omitempty"`
+	// Link is remote.link: a page of the person's own that the phone app's
+	// home screen links to from its header.
+	Link *Link `json:"link,omitempty"`
+}
+
+// Link is a page for a client to link to: the words on the link, and the
+// page's http or https address.
+type Link struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
 }
 
 // Boost is Gabriel's boost as the header gives it: the user's focus gets
@@ -1250,6 +1336,13 @@ type SpawnArgs struct {
 	// Continues), or, for a jot with ui.new_tabs = "next", the group of the
 	// session it goes beside; else in none.
 	Group string `json:"group,omitempty"`
+	// Lead is the session the new one goes under (DESIGN §4.1, "Under a
+	// lead"): the session whose agent started it, which irie ctl spawn
+	// sends; a Delegate goes under its Parent without one. It goes under
+	// it, last among those under it, while it starts in the lead's space
+	// and group; a Space or Group other than the lead's, or Top, starts it
+	// on its own. A task the user types never has one.
+	Lead string `json:"lead,omitempty"`
 	// Top sends the new session to the top (DESIGN §4.1, "Pinned"): first
 	// in Pinned, over every card, and boosted (§4.3), as the user's own pin
 	// and boost would, wherever ui.new_tabs puts the rest. A jot sent to the

@@ -3,8 +3,8 @@
 // relays the core's ops between the phones paired with this machine and
 // the core's socket. It is a client of the socket like any other
 // (docs/CORE.md): it keeps no rules of its own, and lets a phone use only
-// the ops in Ops. A setup page on the port below, over plain HTTP, hands
-// out the profile that makes a phone trust Irie's certificate authority.
+// the ops in Ops. A setup page on the same port, over plain HTTP, hands out
+// the profile that makes a phone trust Irie's certificate authority.
 package remote
 
 import (
@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"log/slog"
 	"maps"
 	"net"
@@ -59,7 +60,7 @@ type Options struct {
 	Socket  string // the core's socket
 	Dir     string // where the authority, the devices and the pairing code live
 	Listen  string // the address to listen on; "" = every address
-	Port    int    // HTTPS; the setup page is on Port-1
+	Port    int    // the app over HTTPS, and its setup page over plain HTTP
 	Name    string // what the phone calls this machine
 	Version string
 	Log     *slog.Logger
@@ -109,7 +110,7 @@ func New(opt Options) (*Server, error) {
 	return &Server{
 		opt: opt, id: id, store: &Store{Dir: opt.Dir}, ca: ca,
 		leaves: &Leaves{CA: ca, Names: LocalNames, Addrs: Addrs},
-		web:    files, log: log, pusher: newPusher(),
+		web:    files, log: log, pusher: newPusher(log),
 		panes: &paneBook{ask: func() (ipc.PluginsResult, error) {
 			var res ipc.PluginsResult
 			err := ipc.Call(opt.Socket, 3*time.Second, ipc.OpPlugins, ipc.PluginsArgs{}, &res)
@@ -119,43 +120,73 @@ func New(opt Options) (*Server, error) {
 }
 
 // AppTLS is the TLS of the app's port: a certificate from leaves for the
-// address the client dialed, and Go's own choice of key exchange. That puts
-// the hybrid post-quantum X25519MLKEM768 first, so what a phone or a peer
-// sends today can't be read later by a quantum computer that breaks X25519,
-// and still lets a client without it in on X25519. Naming CurvePreferences
-// here would drop that default, and so would a go line below 1.24 in go.mod
-// (GODEBUG tlsmlkem); the peer package's tests check both ends agree on it.
+// address the client dialed, TLS 1.3 and nothing older, and Go's own choice
+// of key exchange. TLS 1.3 sends the certificates sealed (RFC 8446 §2),
+// where TLS 1.2 showed the network the machine's name, its addresses and
+// the authority's name; it is also the only version with a post-quantum key
+// exchange, and every client has it: Go's, and Apple's since iOS 12.2. Go's
+// choice of key exchange puts the hybrid post-quantum X25519MLKEM768 first,
+// so what a phone or a peer sends today can't be read later by a quantum
+// computer that breaks X25519, and still lets a client without it in on
+// X25519. Naming CurvePreferences here would drop that default, and so
+// would a go line below 1.24 in go.mod (GODEBUG tlsmlkem); the peer
+// package's tests check both ends agree on it.
 func AppTLS(leaves *Leaves) *tls.Config {
-	return &tls.Config{GetCertificate: leaves.GetCertificate, MinVersion: tls.VersionTLS12}
+	return &tls.Config{GetCertificate: leaves.GetCertificate, MinVersion: tls.VersionTLS13}
 }
 
-// Run serves until ctx ends: the app over HTTPS on the port, the setup
-// page over HTTP on the port below, and each of remote.panes over HTTPS on
-// its own. A pane's port that can't be had is left out, with a warning in
-// the log: the app goes on without it.
+// Agreed says what a connection settled on, for the log and the list of
+// phones: the TLS version and the key exchange, as "TLS 1.3,
+// X25519MLKEM768". A key exchange that is not a post-quantum hybrid says
+// so, since what such a connection carries could be read later by whoever
+// recorded it and gets a quantum computer: a phone from before iOS 26 has
+// no other. It leaves out what one device's connections may differ in, such
+// as the protocol, so that it changes only when the privacy of the link
+// does. It is "" without TLS.
+func Agreed(cs *tls.ConnectionState) string {
+	if cs == nil {
+		return ""
+	}
+	kex := cs.CurveID.String()
+	if !strings.Contains(kex, "MLKEM") {
+		kex += notPostQuantum
+	}
+	return tls.VersionName(cs.Version) + ", " + kex
+}
+
+// notPostQuantum ends what Agreed says of a connection whose key exchange
+// is not a post-quantum hybrid.
+const notPostQuantum = " (not post-quantum)"
+
+// Run serves until ctx ends: on the one port, the app over HTTPS and the
+// setup page over plain HTTP, told apart by each connection's first byte;
+// and each of remote.panes over HTTPS on its own. A pane's port that can't
+// be had is left out, with a warning in the log: the app goes on without
+// it.
 func (s *Server) Run(ctx context.Context) error {
-	tlsLn, err := net.Listen("tcp", net.JoinHostPort(s.opt.Listen, strconv.Itoa(s.opt.Port)))
+	ln, err := net.Listen("tcp", net.JoinHostPort(s.opt.Listen, strconv.Itoa(s.opt.Port)))
 	if err != nil {
 		return err
 	}
-	setupLn, err := net.Listen("tcp", net.JoinHostPort(s.opt.Listen, strconv.Itoa(s.opt.Port-1)))
-	if err != nil {
-		tlsLn.Close()
-		return err
-	}
+	tlsLn, setupLn := split(ln, 10*time.Second)
 	app := &http.Server{
 		Handler:           s.App(),
 		TLSConfig:         AppTLS(s.leaves),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
+		ErrorLog:          log.New(newHandshakeLog(s.log), "", 0),
+	}
+	setup := &http.Server{
+		Handler:           s.Setup(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       time.Minute,
 		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelDebug),
 	}
-	setup := &http.Server{Handler: s.Setup(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute}
 	errs := make(chan error, 2)
 	go func() { errs <- app.ServeTLS(tlsLn, "", "") }()
 	go func() { errs <- setup.Serve(setupLn) }()
 	go s.notify(ctx)
-	s.log.Info("serving", "app", tlsLn.Addr().String(), "setup", setupLn.Addr().String(), "name", s.opt.Name)
+	s.log.Info("serving", "at", ln.Addr().String(), "name", s.opt.Name)
 	var panes []*http.Server
 	for _, id := range slices.Sorted(maps.Keys(s.opt.Panes)) {
 		ln, err := net.Listen("tcp", net.JoinHostPort(s.opt.Listen, strconv.Itoa(s.opt.Panes[id])))
@@ -168,7 +199,7 @@ func (s *Server) Run(ctx context.Context) error {
 			TLSConfig:         AppTLS(s.leaves),
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       2 * time.Minute,
-			ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelDebug),
+			ErrorLog:          log.New(newHandshakeLog(s.log.With("pane", id)), "", 0),
 		}
 		panes = append(panes, srv)
 		go func() {
@@ -253,8 +284,9 @@ func (s *Server) App() http.Handler {
 	})
 }
 
-// Setup is the HTTP side: only the setup page and the profile, which a
-// phone needs before it can trust the HTTPS side. No API is served here.
+// Setup is the plain HTTP side of the port: only the setup page and the
+// profile, which a phone needs before it can trust the HTTPS side. No API
+// is served here.
 func (s *Server) Setup() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /setup.json", func(w http.ResponseWriter, r *http.Request) {
@@ -486,7 +518,12 @@ func (s *Server) authed(h func(http.ResponseWriter, *http.Request, Device)) http
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": ipc.Errorf(ipc.CodeInternal, "%v", err)})
 			return
 		}
-		s.store.Saw(d)
+		// What each phone's and peer's connection agreed goes in the log
+		// when it is first known and when it changes, and
+		// `irie remote devices` shows the last.
+		if agreed := Agreed(r.TLS); s.store.Saw(d, agreed) {
+			s.log.Info("link", "device", d.ID, "agreed", agreed)
+		}
 		h(w, r, d)
 	}
 }

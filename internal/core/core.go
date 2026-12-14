@@ -31,6 +31,7 @@ import (
 	"github.com/irie-people/irie/internal/ipc"
 	"github.com/irie-people/irie/internal/journal"
 	"github.com/irie-people/irie/internal/localmodel"
+	"github.com/irie-people/irie/internal/named"
 	"github.com/irie-people/irie/internal/paths"
 	"github.com/irie-people/irie/internal/perf"
 	"github.com/irie-people/irie/internal/statusline"
@@ -55,8 +56,13 @@ type Options struct {
 
 // Core is the running core.
 type Core struct {
-	conf    atomic.Pointer[config.Config] // the config in effect, which settings swap whole (settings.go)
-	confMu  sync.Mutex                    // one edit of the config file at a time
+	conf    atomic.Pointer[config.Config]          // the config in effect, which settings swap whole (settings.go)
+	rawConf atomic.Pointer[config.Config]          // the config as written, before the named agents' profiles join it (named.go)
+	named   atomic.Pointer[map[string]named.Agent] // the user's named agents, as last read (named.go)
+	namedMu sync.Mutex                             // one config or reading of the named agents goes in at a time
+	nights  nightsState                            // the named agents' nights (named.go)
+	front   frontDoor                              // the orchestrator's front door (front.go)
+	confMu  sync.Mutex                             // one edit of the config file at a time
 	paths   paths.Paths
 	tmux    *tmux.Runner
 	bin     string
@@ -72,6 +78,9 @@ type Core struct {
 	http        *http.Client // for local servers
 	sampling    atomic.Bool  // a memory sample is running
 	gabSweeping atomic.Bool  // Gabriel's sweep is running (gabriel.go)
+	gabTuning   atomic.Bool  // Gabriel's night tuning is running (gabtune.go)
+	tuneHeld    atomic.Int64 // when his tune last found a night before his, in Unix nanoseconds (tuneWaits)
+	gabWarned   atomic.Bool  // Gabriel has warned that he cannot keep his records
 	sweeping    atomic.Bool  // the jot dog looks at the finished jots (dog.go)
 	ease        easeState    // what Irie's own model servers let go of (localhere.go)
 	fdog        *freezeDog   // the freeze dog, Raphael's watch of Irie's own windows (freezedog.go); it has a lock of its own
@@ -148,6 +157,7 @@ type Core struct {
 	layout     map[string]string     // the layout options' copy in the state folder, as last written (layout.go)
 	bg         map[int]bgProc        // the processes Irie put in the background, by pid (priority.go)
 	gab        gabState              // what Gabriel sees and holds back (gabriel.go)
+	tune       gabTune               // Gabriel's nights: his own lines and the last note (gabtune.go)
 	zen        zenState              // your zen, and zen as the app shows it (zen.go)
 	closes     closes                // closed sessions, and agents still ending (close.go)
 	rest       restState             // rests under way, and whether memory is short (rest.go)
@@ -208,6 +218,7 @@ type session struct {
 	shell     bool       // its pane lives on as the user's shell, its agent ended (host.Spec.Shell)
 	lastExit  *host.Exit // the exit.json of the host that runs its pane now, once read (shellExit)
 	shown     bool
+	missing   time.Time // when its pane was first missing from tmux's list, until it is back (sync)
 	track     track
 	quiet     int        // counts the session's events and messages; a close-when-done timer fires only if it has not moved
 	tally     tokenTally // read from the transcripts track names
@@ -356,7 +367,15 @@ func newCore(o Options, r *tmux.Runner) *Core {
 // whole, so two reads may see two configs, each of them sound.
 func (c *Core) cfg() *config.Config { return c.conf.Load() }
 
-func (c *Core) useConfig(cfg config.Config) { c.conf.Store(&cfg) }
+// useConfig puts cfg in effect, with the profiles of the named agents it
+// names, whose homes it reads (named.go).
+func (c *Core) useConfig(cfg config.Config) {
+	agents := loadNamed(cfg.Agents)
+	c.namedMu.Lock()
+	defer c.namedMu.Unlock()
+	c.rawConf.Store(&cfg)
+	c.storeNamed(cfg, agents)
+}
 
 // Run is `irie core`. It holds core.lock, builds the layout, then serves the
 // socket and polls tmux once a second until it is told to stop.
@@ -441,6 +460,7 @@ func Run(o Options) error {
 	}
 	c.mu.Unlock()
 	c.releaseOutside()
+	c.loadTune()
 	c.tick()
 	// Once every pane is adopted, what the server lost with it is closed
 	// on its own, for history and reopen.
@@ -535,6 +555,12 @@ func Run(o Options) error {
 			}
 			if n%zenEvery == 0 {
 				go c.zenSweep()
+			}
+			if n%namedEvery == 0 {
+				go c.namedSweep()
+			}
+			if n%frontEvery == 0 {
+				go c.frontSweep()
 			}
 		case s := <-stop:
 			c.log.Info("core stopping", "signal", s.String())
@@ -638,6 +664,10 @@ func (c *Core) snapshot() (tmux.Snapshot, error) {
 
 var sessionID = regexp.MustCompile(`^s[0-9a-z]{12}$`)
 
+// missingGrace is how long a session stays in the registry while its pane
+// is missing from tmux's list, in case it comes back (sync).
+const missingGrace = 5 * time.Second
+
 // sync brings the registry in line with the agent panes in s.
 func (c *Core) sync(s tmux.Snapshot) {
 	slot := s.SlotPane()
@@ -667,8 +697,19 @@ func (c *Core) sync(s tmux.Snapshot) {
 		x.shown = slot != nil && (slot.ID == p.ID || slot.Role == tmux.RolePlaceholder && !c.rawView() && c.selected == x.id) ||
 			c.split == x.id && c.appViews > 0
 	}
-	for id := range c.sessions {
-		if !seen[id] {
+	// A session whose pane is missing goes once it has been missing for
+	// missingGrace: live panes have been left out of tmux's list for a
+	// moment, under heavy load. A session dropped then came back adopted
+	// afresh, out of its space, group and lead, and its team had been
+	// ended (followTeams). A close takes its session out at once.
+	now := time.Now()
+	for id, x := range c.sessions {
+		switch {
+		case seen[id]:
+			x.missing = time.Time{}
+		case x.missing.IsZero():
+			x.missing = now
+		case now.Sub(x.missing) >= missingGrace:
 			delete(c.sessions, id)
 		}
 	}
@@ -810,8 +851,10 @@ func (c *Core) trodFrom(now time.Time) time.Time {
 // and colour. The caller holds c.mu.
 func (c *Core) row(x *session, from time.Time) ipc.Session {
 	s := x.wire()
+	s.As = c.namedMark(x)
 	s.Space = c.spaceOf(x)
 	s.Group = c.groupOf(x)
+	s.Lead = c.leadOf(x)
 	if !from.IsZero() {
 		s.Trod = trodRow(&x.track, from)
 	}
@@ -970,6 +1013,12 @@ func (c *Core) CallFrom(peer int, op string, raw json.RawMessage) (any, error) {
 		if a.On != nil && *a.On && c.fromAgent(peer) {
 			return nil, ipc.Errorf(ipc.CodeBadArgs, "An agent can't turn a plugin on: a plugin can run programs of yours and give every agent its tools, so that is yours to do, in %s's Settings › Plugins or from a terminal of your own. Turning one off works.", brand.Name)
 		}
+	case ipc.OpReroute:
+		// A move is the user's own routing, which teaches the
+		// orchestrator (DESIGN §4.25): never an agent's.
+		if c.fromAgent(peer) {
+			return nil, errAgentMoves
+		}
 	}
 	return c.Call(op, raw)
 }
@@ -1000,7 +1049,7 @@ func (c *Core) Call(op string, raw json.RawMessage) (any, error) {
 			ipc.OpPreflight, ipc.OpLocal, ipc.OpStatus, ipc.OpRate, ipc.OpRoute, ipc.OpLabel, ipc.OpFind, ipc.OpResult, ipc.OpTool,
 			ipc.OpClose, ipc.OpUnlanded, ipc.OpReopen, ipc.OpUndo, ipc.OpRedo, ipc.FeatureUndoConfirm, ipc.FeatureSpawnModel, ipc.FeatureSpawnTop, ipc.OpTheme,
 			ipc.OpFreeze, ipc.OpThaw, ipc.OpRest, ipc.OpWake, ipc.OpPriority, ipc.OpReorder, ipc.OpDog, ipc.OpConfig,
-			ipc.OpPark, ipc.OpUnpark, ipc.OpPin, ipc.OpUnpin, ipc.OpStopSub, ipc.OpSpaces, ipc.OpSpace, ipc.OpGroup, ipc.OpInput, ipc.OpTrod, ipc.OpGabriel, ipc.OpArch, ipc.OpRaphael, ipc.FeatureWatch, ipc.OpScreen, ipc.FeatureScreenLive, ipc.OpKeys, ipc.OpPair, ipc.OpReady,
+			ipc.OpPark, ipc.OpUnpark, ipc.OpPin, ipc.OpUnpin, ipc.OpStopSub, ipc.OpSpaces, ipc.OpSpace, ipc.OpGroup, ipc.OpLead, ipc.OpInput, ipc.OpTrod, ipc.OpGabriel, ipc.OpArch, ipc.OpRaphael, ipc.FeatureWatch, ipc.OpScreen, ipc.FeatureScreenLive, ipc.OpKeys, ipc.OpPair, ipc.OpReady,
 			ipc.OpVPN, ipc.OpAnon, ipc.OpPeers, ipc.OpDock, ipc.OpPane, ipc.OpPlugins, ipc.OpHelpers, ipc.OpMarkets, ipc.OpMail, ipc.OpYoink, ipc.OpChat, ipc.OpFounding, ipc.OpJammin, ipc.OpVariorum, ipc.OpCard, ipc.OpSizes, ipc.OpLink,
 			ipc.OpLearn, ipc.FeatureTutor, ipc.OpPerf, ipc.OpContext, ipc.OpFork, ipc.FeatureBoostAlways, ipc.OpBench, ipc.OpRebuilds, ipc.OpCosts, ipc.OpNotepad,
 			ipc.OpLock, ipc.OpMaterialize, ipc.FeatureExplain, ipc.OpZen,
@@ -1067,6 +1116,12 @@ func (c *Core) Call(op string, raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return c.groupOp(a)
+	case ipc.OpLead:
+		var a ipc.LeadArgs
+		if err := decode(raw, &a); err != nil {
+			return nil, err
+		}
+		return c.leadOp(a)
 	case ipc.OpStopSub:
 		var a ipc.StopSubArgs
 		if err := decode(raw, &a); err != nil {
@@ -1177,6 +1232,7 @@ func (c *Core) Call(op string, raw json.RawMessage) (any, error) {
 				return nil, err
 			}
 			c.markWord(r.Session.ID)
+			c.dayWords(r.Session.ID, a.Task)
 			return r, nil
 		}
 		s, err := c.spawn(a, true)
@@ -1187,6 +1243,11 @@ func (c *Core) Call(op string, raw json.RawMessage) (any, error) {
 		if !a.Delegate {
 			c.recordAction(actSpawn, s.ID, nil)
 			c.markWord(s.ID)
+		}
+		// Only a task the user typed is their own words; an agent's irie
+		// ctl spawn says whose it is.
+		if !a.Delegate && a.Parent == "" && a.Lead == "" && a.After == "" {
+			c.dayWords(s.ID, a.Task)
 		}
 		return ipc.SpawnResult{Session: s}, nil
 	case ipc.OpShow:
@@ -1324,6 +1385,18 @@ func (c *Core) Call(op string, raw json.RawMessage) (any, error) {
 		return ipc.CompleteResult{Items: items, Notes: notes}, nil
 	case ipc.OpFlip:
 		return c.flip()
+	case ipc.OpForward:
+		var a ipc.ForwardArgs
+		if err := decode(raw, &a); err != nil {
+			return nil, err
+		}
+		return c.forwardWords(a)
+	case ipc.OpReroute:
+		var a ipc.RerouteArgs
+		if err := decode(raw, &a); err != nil {
+			return nil, err
+		}
+		return c.rerouteWords(a)
 	case ipc.OpSend:
 		var a ipc.SendArgs
 		if err := decode(raw, &a); err != nil {
@@ -1333,6 +1406,10 @@ func (c *Core) Call(op string, raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 		c.markWord(a.Session)
+		// The user's own words to a named agent, for its night (named.go).
+		if a.From == "" {
+			c.dayWords(a.Session, a.Text)
+		}
 		return nil, nil
 	case ipc.OpContinue:
 		var a ipc.ContinueArgs

@@ -57,6 +57,7 @@ var archTable = map[string]archEntry{
 			{Key: "arch.gabriel.always", Kind: ipc.ArchBool, Label: "Always boost while you’re at the computer", Help: "A boost that never ends. The rest runs on the efficiency cores even when there is room to spare, so it finishes later; nothing is held back while you’re away."},
 			{Key: "arch.gabriel.heavy", Kind: ipc.ArchNumber, Label: "Heavy from (percent of a CPU)", Help: "An app outside " + brand.Name + " this busy is slowed. The tab you’re on this busy has every other session but an install step back for it, the rest of your focus too."},
 			{Key: "arch.gabriel.spare", Kind: ipc.ArchLines, Label: "Apps " + brand.Gabriel + " never slows", Help: "Calls, music, video and recording; an app that plays sound or holds a call is spared too."},
+			{Key: "arch.gabriel.tune", Kind: ipc.ArchBool, Label: "Tune his lines each night", Help: "While you’re away at night he replays the day and moves where the machine counts as busy and calm a small step at most, so your window stays fast. Undo takes a night back; a line you set by hand stays yours."},
 		},
 		now: (*Core).gabrielNow,
 	},
@@ -68,6 +69,7 @@ var archTable = map[string]archEntry{
 			{Key: "arch.raphael.every", Kind: ipc.ArchDuration, Label: "Look over your Mac every", Help: "0s for only when you ask. " + brand.Raffi + " looks in the background, so your work comes first."},
 			{Key: "arch.raphael.known", Kind: ipc.ArchLines, Label: "Startup items you know", Help: "By label, plist or program: " + brand.Raffi + " no longer flags them. It's mine adds one."},
 			{Key: "arch.raphael.rest", Kind: ipc.ArchBool, Label: "Rest idle cards while memory is short", Help: "Their agents end and the cards stay, conversation and all. Opening one, or a message to it, starts its agent again."},
+			{Key: "arch.raphael.lessons", Kind: ipc.ArchBool, Label: "Draft lessons in " + brand.His + " sleep", Help: "Once a night while you’re away, a local model on this computer drafts lessons from what agents failed at most, for you to keep or turn down. It costs no tokens, and waits while lessons of " + brand.His + " wait for your word."},
 		},
 		now: (*Core).raphaelNow,
 	},
@@ -88,6 +90,9 @@ func (c *Core) archList() ipc.ArchResult {
 			}
 		}
 		r.Agents = append(r.Agents, ag)
+	}
+	if c.paths.State != "" {
+		r.Sleep = c.sleepReport(time.Now())
 	}
 	return r
 }
@@ -133,6 +138,7 @@ func (c *Core) gabrielNow() archNow {
 	on := g.On && proc.CanBackground && !gabrielOff()
 	c.mu.Lock()
 	st := c.gab
+	note := c.tune.Note
 	held := 0
 	for id, x := range c.sessions {
 		if st.holding && x.demoted && x.track.priority == 0 && !st.focus[id] {
@@ -187,6 +193,11 @@ func (c *Core) gabrielNow() archNow {
 		} else {
 			n.actions = []ipc.ArchAction{{Label: "Boost for " + spokenFor(g.Boost), Op: ipc.OpGabriel, Args: json.RawMessage(`{"boost":true}`), Done: "Boosting your focus: the rest runs on the efficiency cores."}}
 		}
+	}
+	// The morning note: what his night's tuning moved, and why.
+	if on && g.Tune && note != "" {
+		n.items = append(n.items, ipc.ArchItem{Text: note, Level: ipc.ArchNote,
+			Detail: "Each night he replays the day and moves his lines a step at most; Edit › Undo takes a night back while it is the latest step, and arch.gabriel.busy or calm set by hand win."})
 	}
 	return n
 }

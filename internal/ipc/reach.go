@@ -46,7 +46,7 @@ var reaches = map[string]Reach{
 	// Steps of the history.
 	OpRename: ReachInside, OpPark: ReachInside, OpUnpark: ReachInside, OpPin: ReachInside,
 	OpUnpin: ReachInside, OpReorder: ReachInside, OpPriority: ReachInside, OpSpace: ReachInside,
-	OpGroup: ReachInside, OpFreeze: ReachInside, OpClose: ReachInside,
+	OpGroup: ReachInside, OpLead: ReachInside, OpFreeze: ReachInside, OpClose: ReachInside,
 	// The sidebar's chain reads, and its restore is a step.
 	OpChain: ReachInside,
 	// Steps whose agents carry on and sign in again, and undo and redo,
@@ -66,7 +66,7 @@ var reaches = map[string]Reach{
 
 	// What leaves Irie.
 	OpSpawn: ReachOutside, OpFork: ReachOutside, OpBench: ReachOutside, OpTool: ReachOutside,
-	OpMarkets: ReachOutside, OpInput: ReachOutside, OpSend: ReachOutside, OpContinue: ReachOutside,
+	OpMarkets: ReachOutside, OpInput: ReachOutside, OpSend: ReachOutside, OpForward: ReachOutside, OpReroute: ReachOutside, OpContinue: ReachOutside,
 	OpKeys: ReachOutside, OpStopSub: ReachOutside, OpMove: ReachOutside, OpPair: ReachOutside,
 	OpVPN: ReachOutside, OpAnon: ReachOutside, OpMail: ReachOutside, OpVariorum: ReachOutside,
 	OpRaphael: ReachOutside, OpDock: ReachOutside, OpTrod: ReachOutside,

@@ -1,5 +1,107 @@
 # Changelog
 
+## [1.14.0](https://github.com/irie-people/irie/compare/v1.13.0...v1.14.0) (2026-12-14)
+
+
+### Features
+
+* **agents:** give the user's plain tasks to their orchestrator first, and hand on their words by id ([5826345](https://github.com/irie-people/irie/commit/5826345d2670aa82b8d5bed2ce6004aec0ae7a8e))
+* **agents:** let an arch agent be a named agent with a night of its own ([66694ef](https://github.com/irie-people/irie/commit/66694efc5476595d67dd0e078050eff9d5400566))
+* **agents:** let the user move a request that came through the front door ([d623e0b](https://github.com/irie-people/irie/commit/d623e0b570491d647011b685351e96bbb6244c8a))
+* **agents:** put the arch agents in the user's order of the nights, and sleep again after the user comes back ([f7555f7](https://github.com/irie-people/irie/commit/f7555f7746353f0e61ace18f80925a60d827355e))
+* **agents:** run the user's named agents, with their nights, a fresh wake and their words ([ef6d726](https://github.com/irie-people/irie/commit/ef6d726b0cdac3bd5fdb34d0b45b138e9db0e3e1))
+* **agents:** sleep the named agents in the user's order, the first before the arch agents ([b95a026](https://github.com/irie-people/irie/commit/b95a0265f84fc6a429283faa83b6ccef00d9b591))
+* **arch:** let the arch agents sleep each night on local models, at no token cost ([f742b74](https://github.com/irie-people/irie/commit/f742b74f11079308b83930f21629dd991066a996))
+* **fork:** carry a conversation into a session on another harness as text ([822575e](https://github.com/irie-people/irie/commit/822575e32008e18c588d2be2b4bc39747e6e23eb))
+* **remote:** let the phone app's home screen link to a page of your own, from remote.link ([234b4d7](https://github.com/irie-people/irie/commit/234b4d789783b19f0d09df11a18e87f15eec4c45))
+* **remote:** serve the phone's setup page on the app's own port, and log failed handshakes ([9d6ac91](https://github.com/irie-people/irie/commit/9d6ac917d84299fa80d47010e2900d9f8efab6f2))
+* **sleep:** let a night job say not yet with exit 75, leaving its night unspent ([063775a](https://github.com/irie-people/irie/commit/063775ae5889176c7d241e43a6dac5c14ca7b438))
+
+
+### Bug Fixes
+
+* **agents:** a busy card stops holding back the nights after its own ([5a17dfc](https://github.com/irie-people/irie/commit/5a17dfc8e44a028a9059e399f03668f6535d38b4))
+* **agents:** keep the front door out of the orchestrator's night, and wake its resting card by day ([76169c5](https://github.com/irie-people/irie/commit/76169c580fafaabf649f10af63198e003899f892))
+* **agents:** name the product through brand at the front door, and claim words to hand on in one step ([6ffeed8](https://github.com/irie-people/irie/commit/6ffeed8df969511c683adec4d318a44a4e9cc10e))
+* **agents:** name the product through brand in the config's refusals, and give the wire the night's rest ([c49dbf9](https://github.com/irie-people/irie/commit/c49dbf92b3d81f5659be41f1f593d301244bfeba))
+* **agents:** read a night run by hand, and of a day's nights the one written last ([aaa0c6c](https://github.com/irie-people/irie/commit/aaa0c6c9d79157310a3dd55591b0e71d242952ff))
+* **arch:** keep the local council's model call out of the wire, which Windows links ([cbbac33](https://github.com/irie-people/irie/commit/cbbac33f3db2c310f2e2fc8929637a7ba42fd8be))
+* **config:** accept a named agent as spawn.default_profile ([d323da2](https://github.com/irie-people/irie/commit/d323da2f53be7702bc9a30019a7d217d8c2586d9))
+* **plugins:** leave a helper's status file out of its plugin's pin ([8ab4e0e](https://github.com/irie-people/irie/commit/8ab4e0e59e30a1a7fb7742fccd93a06a53e86f8c))
+* **remote:** keep js/zen.js in the phone app's offline copy, so it opens without its machine ([e3e2dc4](https://github.com/irie-people/irie/commit/e3e2dc4bf780290c07a416bf73070c140371b448))
+* **sleep:** let a card waiting on the user never hold a night ([ef6a8fb](https://github.com/irie-people/irie/commit/ef6a8fb355c842484ff575b788faa287fa723697))
+* **sleep:** make the arch agents sleep every night, trying again after a fault and before other night jobs ([5187d5c](https://github.com/irie-people/irie/commit/5187d5c80574bdd62661c82d7ed2a8db514157b8))
+* **sleep:** say the agents sleep whether the user is at the computer or not when trod.away is 0 ([605e395](https://github.com/irie-people/irie/commit/605e395c606ea2440435cf8d67ba503414e8de12))
+* **tools:** live.sh checks each agent's own process, not only its host ([5e0ac9a](https://github.com/irie-people/irie/commit/5e0ac9a55f2b5043a249f4224a66547546ae58ab))
+
+## [1.13.0](https://github.com/irie-people/irie/compare/v1.12.0...v1.13.0) (2026-12-06)
+
+
+### Features
+
+* **sidebar:** put sessions under a lead, drawn under its card like its helpers ([c8749e7](https://github.com/irie-people/irie/commit/c8749e7af9c8163862b49bd622ce79beaa335d16))
+* **tools:** live.sh --no-app installs all but Irie.app, for a Mac without Xcode ([b4299a9](https://github.com/irie-people/irie/commit/b4299a9080820788da128f0d399d4fa843ed17e6))
+
+
+### Bug Fixes
+
+* **core:** keep a session five seconds while its pane is missing from tmux's list ([eab2b5d](https://github.com/irie-people/irie/commit/eab2b5dcfffbd6074242b4a5e62a3e64c3b5a8e6))
+* **tools:** read a dead pane's pid as 0 in live.sh, so tmux 3.8 raises no false alarm ([99b7cae](https://github.com/irie-people/irie/commit/99b7caef18f1039bede847be4cc15a277818dc0d))
+
+## [1.12.0](https://github.com/irie-people/irie/compare/v1.11.0...v1.12.0) (2026-12-03)
+
+
+### Features
+
+* **peer:** put the post-quantum key exchanges first on every ssh to a peer ([57ca670](https://github.com/irie-people/irie/commit/57ca670af60436e05330e44602ef3acb3cbce9bf))
+* **remote:** pad every push to one length ([ebe5c05](https://github.com/irie-people/irie/commit/ebe5c0552286b2b2c134428763a95a8b7d2a05f8))
+* **remote:** take no link below TLS 1.3, and say what each device agreed ([3255ba3](https://github.com/irie-people/irie/commit/3255ba31d7219f19713cbbec0aa8b8fe4a4551c7))
+* **schools:** a pie's unit is singular for one, whatever the unit ([121d037](https://github.com/irie-people/irie/commit/121d037f170dc5118ec8fbfbd86a0df2da4be182))
+* **schools:** add abortion to American Pie's moral shifts ([6d184c0](https://github.com/irie-people/irie/commit/6d184c0db84538abfb3a1cfb3ef23fc316e658c9))
+* **schools:** add GAO's count of state laws on abortion coverage ([f3ae8eb](https://github.com/irie-people/irie/commit/f3ae8eb47ef74f1bcddf6d234916d707562bd5e9))
+* **schools:** add lobbying to American Pie's Politics ([fe841dc](https://github.com/irie-people/irie/commit/fe841dcd397050c84d9c4d56f2bc3fc00000db43))
+* **schools:** add the states' laws to Manufactured racism ([c868d9b](https://github.com/irie-people/irie/commit/c868d9bb98e3e3d31ed3590a65345026e61b31f9))
+* **schools:** American Pie, the whole pie and its Legislative branch ([6bc79e3](https://github.com/irie-people/irie/commit/6bc79e3eee48822cd407cbdd4fb13890c3b7f058))
+* **schools:** American Pie's American culture ([6a3f42f](https://github.com/irie-people/irie/commit/6a3f42f4ae783906d4a897a62394203e140d4742))
+* **schools:** American Pie's Drugs, legal and federal ([227c2b1](https://github.com/irie-people/irie/commit/227c2b13afc6f1cc7d5da97023130f3e528240c0))
+* **schools:** American Pie's Executive branch ([d774542](https://github.com/irie-people/irie/commit/d774542cd7b65b0358bd7142d32dfce7bb4ef96b))
+* **schools:** American Pie's Historical life-changing events ([73abd70](https://github.com/irie-people/irie/commit/73abd702c0a11147210e3b9ec284a031edc12a92))
+* **schools:** American Pie's Industrial military complex ([2b103b7](https://github.com/irie-people/irie/commit/2b103b7d17b2ad73a7c7cae8b75542ab1735069a))
+* **schools:** American Pie's Judicial branch ([1dcc570](https://github.com/irie-people/irie/commit/1dcc570be11e0f3a021d28fc39df251346e2e9bb))
+* **schools:** American Pie's Manufactured racism ([adcdade](https://github.com/irie-people/irie/commit/adcdade105c13cc45b36fce7630c29437e2c7f13))
+* **schools:** American Pie's Moral shifts through time ([3b9c489](https://github.com/irie-people/irie/commit/3b9c489d636eefbcfe617eeae49d0fe61fd5f682))
+* **schools:** American Pie's Politics ([6d48e73](https://github.com/irie-people/irie/commit/6d48e73e3553b409754fa47dce9fc8e055544340))
+* **schools:** American Pie's Race ([6b033cc](https://github.com/irie-people/irie/commit/6b033ccf85314e478e021c01f252d877ebc50ae8))
+* **schools:** Common Schools, America's public schools as pies that open into smaller ones ([7dbc956](https://github.com/irie-people/irie/commit/7dbc9565e7d50f736881dcdc0b9c93c051461d6d))
+* **schools:** date the charters' 42 ideas in American Pie's events ([ccc4dcb](https://github.com/irie-people/irie/commit/ccc4dcb43bdf209d036a65df97cce2b058a81387))
+* **schools:** name the candidates in American Pie's Politics ([7d545e9](https://github.com/irie-people/irie/commit/7d545e9ee7019c10ff0092496293c04ea9b1c81f))
+* **schools:** name the district judges in American Pie's Judicial branch ([853cf1f](https://github.com/irie-people/irie/commit/853cf1f2587ca514962d2c2ddf90d3567f78129a))
+* **schools:** name the justices and judges in American Pie's Judicial branch ([259db9b](https://github.com/irie-people/irie/commit/259db9b2e2f066b68cb623525f8bdab5a058a9d9))
+* **schools:** name the members of Congress in American Pie ([55a7593](https://github.com/irie-people/irie/commit/55a7593bea87bf85e8b3aa6791766bb09f40b6dc))
+* **schools:** name the officials in American Pie's Executive branch ([69e10b1](https://github.com/irie-people/irie/commit/69e10b186bc991846e55169c9f12e0215161c7a2))
+* **schools:** the school week, Common Schools' fifth pie ([cb5b3ed](https://github.com/irie-people/irie/commit/cb5b3edb46167fa7e540a92af79124ff8311038d))
+
+
+### Bug Fixes
+
+* **charters:** say most links quote both texts, as 69 of 76 do ([4d07d2b](https://github.com/irie-people/irie/commit/4d07d2b63c99d6e3b3a24f79c9c451812d925027))
+* **peer:** put the hybrids first within each peer's own ssh key exchanges ([23a53bc](https://github.com/irie-people/irie/commit/23a53bc6dd808262f82c541eae95d881ae3ecc9b))
+* **remote:** pad pushes to a length every push service takes ([167d496](https://github.com/irie-people/irie/commit/167d4963166afa312fe6c60a215f2ab43c485bbe))
+* **remote:** record a weaker key exchange at once and log only what is kept ([2568d1c](https://github.com/irie-people/irie/commit/2568d1c14f8d61e3bcbd933e953099ae22bf080d))
+* **schools:** a page carries only the sources its own pies name ([b024f63](https://github.com/irie-people/irie/commit/b024f63485ca1818c4325a4a0e4d6954b00cc934))
+* **schools:** Mirabelli held for the parents who seek religious exemptions ([df1380a](https://github.com/irie-people/irie/commit/df1380a80e35c95c0de8d618742953835eea205e))
+* **schools:** name the product through brand in American Pie's strings ([16bd971](https://github.com/irie-people/irie/commit/16bd971129c16eb97f783f0acdc08773de980ca4))
+* **schools:** the whole pie stops counting built slices once all are ([acd8893](https://github.com/irie-people/irie/commit/acd88932233111d3170574072dba064d1ce38bdd))
+
+## [1.11.0](https://github.com/irie-people/irie/compare/v1.10.1...v1.11.0) (2026-11-24)
+
+
+### Features
+
+* **charters:** explore the charters as a graph, in a window of their own ([61f859c](https://github.com/irie-people/irie/commit/61f859c56d19648147d074c7863d23e41b15b5a5))
+* **charters:** name the Charters Graph in the plugin and the Plugins menu ([7e127e9](https://github.com/irie-people/irie/commit/7e127e95717786e30487f8ed103c34e036f62bbc))
+* **charters:** the map on the web, on the site and on a site of its own ([a0cf8ba](https://github.com/irie-people/irie/commit/a0cf8bac279e16aae59afe64f8c10f086435e4a3))
+
 ## [1.10.1](https://github.com/irie-people/irie/compare/v1.10.0...v1.10.1) (2026-11-23)
 
 

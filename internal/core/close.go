@@ -77,6 +77,9 @@ type closedRecord struct {
 	Closed   time.Time
 	VendorID string // the conversation reopen carries on
 	Resume   bool   // the agent got as far as a conversation; else its task starts again
+	// Fresh: a wake starts a new conversation, with no task, as a named
+	// agent's card does after its night (named.go). Only a wake sets it.
+	Fresh bool
 	// Auto: it closed on its own, by spawn.close_when_done, as a ui.closed
 	// from irie says. Else you closed it, or an agent did at your word, and
 	// it is done.
@@ -339,10 +342,10 @@ func (c *Core) closeTargets(a ipc.CloseArgs) []string {
 // done, idle or exited, and nothing of its work goes on (finished), no
 // helper or teammate at work, nor a program of yours in the shell its
 // terminal went on as; and it is neither pinned nor parked, which you keep
-// on purpose. Another machine's sessions are never in c.sessions. The
-// caller holds c.mu.
+// on purpose, unless only with the lead it is under (ownPin). Another
+// machine's sessions are never in c.sessions. The caller holds c.mu.
 func (c *Core) doneWith(x *session) bool {
-	if x.track.pinned || x.track.parked || x.track.frozen != nil || !finished(x) {
+	if c.ownPin(x) || c.ownPark(x) || x.track.frozen != nil || !finished(x) {
 		return false
 	}
 	if c.shellBusy(x) {
@@ -503,15 +506,16 @@ func (c *Core) reopenable(x *session) closedRecord {
 // the review dock and the jot dog still show it, and reopen brings it
 // back. The caller holds c.mu.
 func (c *Core) closeWhenDone(x *session) {
-	// A pinned session closes only at your own word (pin.go).
-	if x.track.pinned || c.awaitsLook(x) || !finished(x) {
+	// A pinned session closes only at your own word (pin.go), unless it
+	// is pinned only with its lead (ownPin).
+	if c.ownPin(x) || c.awaitsLook(x) || !finished(x) {
 		return
 	}
 	id, quiet := x.id, x.quiet
 	time.AfterFunc(c.cfg().Spawn.CloseDelay, func() {
 		c.mu.Lock()
 		x := c.sessions[id]
-		if !c.cfg().Spawn.CloseWhenDone || x == nil || x.track.pinned || x.quiet != quiet || x.dead || x.track.activity != done || len(x.track.needs) > 0 || x.track.frozen != nil || !finished(x) {
+		if !c.cfg().Spawn.CloseWhenDone || x == nil || c.ownPin(x) || x.quiet != quiet || x.dead || x.track.activity != done || len(x.track.needs) > 0 || x.track.frozen != nil || !finished(x) {
 			c.mu.Unlock()
 			return
 		}
@@ -857,6 +861,10 @@ func (c *Core) reopenJob(r closedRecord) (job, error) {
 			return job{}, err
 		}
 		j.anon, j.probe.Warnings = &comp, append(j.probe.Warnings, notes...)
+	}
+	if r.Fresh {
+		j.data["fresh"] = true
+		return j, nil
 	}
 	if _, resumes := h.(harness.Resumer); r.Resume && resumes {
 		j.resume = r.VendorID

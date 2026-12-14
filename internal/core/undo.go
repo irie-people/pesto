@@ -368,6 +368,10 @@ type actionKind struct {
 	label      func(a action) string
 	batch      func(names []string) string
 	undo, redo effect
+	// noPoll says its checks and effects read nothing tmux holds, as
+	// Gabriel's night tuning's, so undo takes its steps without reading
+	// the registry first.
+	noPoll bool
 }
 
 // labelOf is what the header shows for step a of kind k.
@@ -745,15 +749,19 @@ func (c *Core) undoStep(dir string, a ipc.UndoArgs) (ipc.UndoResult, error) {
 	}
 	c.mu.Lock()
 	unlock := func() { c.mu.Unlock() }
-	// The checks read the registry as tmux has it now. Should tmux not
-	// answer, they read it as last seen, and the effect itself fails.
-	if err := c.refresh(); err != nil {
-		c.log.Warn("history: poll", "err", err)
-	}
 	top, ok := c.steps.hist.top(dir)
 	if !ok {
 		unlock()
 		return ipc.UndoResult{}, ipc.Errorf(ipc.CodeNotFound, "nothing to %s", dir)
+	}
+	// The checks read the registry as tmux has it now. Should tmux not
+	// answer, they read it as last seen, and the effect itself fails. A
+	// kind that reads nothing tmux holds, such as Gabriel's night tuning,
+	// skips it.
+	if !actionKinds[top.Kind].noPoll {
+		if err := c.refresh(); err != nil {
+			c.log.Warn("history: poll", "err", err)
+		}
 	}
 	res := ipc.UndoResult{Label: top.Label}
 	var accepted []string
@@ -816,7 +824,14 @@ func (c *Core) undoStep(dir string, a ipc.UndoArgs) (ipc.UndoResult, error) {
 		c.steps.hist.finish(dir, top.ID, settled)
 		c.saveState()
 		c.journalStep(dir, top, before, before, ipc.ChoiceSettle)
+		// Taken as done, its session is under the lead it was then, too.
+		var frames []ipc.Frame
+		releaded := c.relead(dir, top)
+		if c.reseat(dir, top) || releaded {
+			frames = c.changes()
+		}
 		unlock()
+		c.publish(frames)
 		c.publishHistory()
 		res.Did = ipc.DidSettle
 		return res, nil
@@ -841,20 +856,41 @@ func (c *Core) undoStep(dir string, a ipc.UndoArgs) (ipc.UndoResult, error) {
 		unlock()
 		return res, nil
 	}
+	// A step that took its session out from under its lead puts it back
+	// under it first, so that it goes back among those under it, or takes
+	// it out again before it moves (leads.go).
+	var frames []ipc.Frame
+	if c.relead(dir, top) {
+		frames = c.changes()
+	}
 	unlock()
+	c.publish(frames)
 
 	done, err := eff.do(c, top)
 	if err != nil {
 		c.log.Warn("history", "dir", dir, "action", top.Label, "err", err)
+		if frames != nil {
+			c.mu.Lock()
+			c.relead(map[string]string{dirUndo: dirRedo, dirRedo: dirUndo}[dir], top)
+			frames = c.changes()
+			c.mu.Unlock()
+			c.publish(frames)
+		}
 		return res, err
 	}
 	c.mu.Lock()
+	// Back under its lead, where it was among those under it.
+	frames = nil
+	if c.reseat(dir, done) {
+		frames = c.changes()
+	}
 	done.Label = kind.labelOf(done)
 	done.Moved = time.Now().UTC().Truncate(time.Millisecond)
 	c.steps.hist.finish(dir, top.ID, done)
 	c.saveState()
 	c.journalStep(dir, done, before, c.whereIs(top.Session), a.Choice)
 	c.mu.Unlock()
+	c.publish(frames)
 	c.publishHistory()
 	c.log.Info("history", "dir", dir, "action", done.Label)
 	res.Label, res.Did = done.Label, ipc.DidUndo
@@ -881,8 +917,9 @@ func (c *Core) journalStep(dir string, a action, before, after, choice string) {
 		c.record(x, e)
 		return
 	}
-	// A step of no one session, as a restore of the sidebar's chain, has
-	// no session's journal to go in: the chain keeps it (chain.go).
+	// A step of no one session, as a restore of the sidebar's chain or
+	// Gabriel's night tuning, has no session's journal to go in: the chain
+	// keeps a restore (chain.go), and Gabriel's note the tuning (gabtune.go).
 	if a.Session == "" {
 		return
 	}

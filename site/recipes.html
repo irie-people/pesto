@@ -126,6 +126,9 @@
     <li><a href="#away">Keep agents working while you’re away</a></li>
     <li><a href="#handoff">Let an agent hand work to another</a></li>
     <li><a href="#privacy">The privacy plugin</a></li>
+    <li><a href="#charters">The charters, as a map</a></li>
+    <li><a href="#markets">Your markets, as a map</a></li>
+    <li><a href="#schools">Common Schools, as pies</a></li>
   </ul>
 
   <h2 id="parallel">Several agents on one feature</h2>
@@ -322,6 +325,50 @@ proxy = "socks5://nl-ams-wg-socks5-001.relays.mullvad.net:1080"</code></pre></li
   <h3>What works today</h3>
   <ul class="rules">
     <li>Claude Code sessions with Mullvad Browser 16 on a Mac. Another Firefox works too, with <code>[browser] path</code>. Other agents and the Mac app’s Settings don’t have it yet.</li>
+  </ul>
+
+  <h2 id="charters">The charters, as a map</h2>
+  <p>The Charters plugin keeps thirty-eight texts of rights word for word, from Magna Carta to the Disabilities Convention, the Declaration of Independence, the Constitution and the Bill of Rights among them, each checked against other copies. Its map, the Charters Graph, lays them on a timeline by when and where they were made, with how each drew on the ones before it and the rights each one names. <a href="charters/">Explore the map here</a>, in your browser: it is one of this site's two pages with a script, and it loads nothing from elsewhere.</p>
+  <ol class="rules">
+    <li>Turn the plugin on in the Mac app’s Settings › Plugins, or with:
+<pre><code>irie plugins on founding</code></pre></li>
+    <li>Open Window › Charters Graph, or the map button beside the Charters tab’s choice of text, which opens it at that text.</li>
+    <li>Pick a text, an amendment or a right, such as Trial by jury. The map lights what it bears on, and the card beside it gives the words, with the passages each link quotes lit.</li>
+  </ol>
+  <h3>What works today</h3>
+  <ul class="rules">
+    <li>The map in the Mac app and on this site: 1,577 articles, sections and chapters, 42 rights and ideas, and 76 links between the texts, most quoting both and each pinned to the passages it quotes; search in any spelling, so “chuse” finds “choose”.</li>
+    <li><code>irie ctl charters graph</code>, which says where the page is on your computer, to open in a browser.</li>
+  </ul>
+
+  <h2 id="markets">Your markets, as a map</h2>
+  <p>The Markets plugin shows a market map of your own in a window beside your sessions: a page you keep in a folder, often beside the research and the scripts that build it, loaded again each time it is rebuilt and kept from the network. Irie People keeps one in the open: the markets the largest US companies hold and the boards behind them, with which boardrooms touch which markets and who sits on two boards in one. <a href="https://irie-people.github.io/markets/">Explore it here</a>, in your browser.</p>
+  <ol class="rules">
+    <li>Turn the plugin on in the Mac app’s Settings › Plugins, or with:
+<pre><code>irie plugins on markets</code></pre></li>
+    <li>Open Window › Markets (⇧⌘M) and choose the folder that holds your map’s <code>index.html</code>, or set <code>markets.folder</code> in config.toml. To show Irie People’s map there, clone it and choose its folder:
+<pre><code>git clone https://github.com/irie-people/markets</code></pre></li>
+    <li>Type <code>:markets</code> and a task, such as “map the US airline market”, to start a session that works in that folder; in an empty one it makes a map. The window shows each rebuild once it is written.</li>
+  </ol>
+  <h3>What works today</h3>
+  <ul class="rules">
+    <li>Irie People’s map on the web: 80 markets in 12 verticals, every share dated and sourced, and the boards of 587 of the largest US companies, with 5,461 directors and their public roles and political donations, from LittleSis, Wikidata and the SEC’s filings.</li>
+    <li>The Markets window in the Mac app, which loads nothing from the network, and <code>:markets</code>, which shows it or starts a session in its folder.</li>
+  </ul>
+
+  <h2 id="schools">Common Schools, as pies</h2>
+  <p>The Charters plugin's second part draws America's public schools as pies that open into smaller ones: how they began, the 48 states of 1922 by the land Congress gave them for their schools, with the laws that founded them kept word for word as the charters are; what the school buildings need a year and who pays; who makes and owns the buses; the Supreme Court's decisions on religion in schools; and the hours of a school week, by subject. Every figure names its source. <a href="schools/">Explore it here</a>, in your browser: like the charters' map it loads nothing from elsewhere.</p>
+  <p>Common Schools is also the Education slice of American Pie: America in twelve slices, from the Legislative branch to moral shifts through time, each opening into smaller pies the same way. <a href="american-pie/">Explore American Pie here</a>, in your browser.</p>
+  <ol class="rules">
+    <li>Turn the plugin on in the Mac app’s Settings › Plugins, or with:
+<pre><code>irie plugins on founding</code></pre></li>
+    <li>Open Window › Common Schools, or Open Common Schools in the Plugins menu.</li>
+    <li>Pick a slice, or its row in the table beside the pie. A slice with parts opens into a pie of its own; one without says what it is, with the texts behind it. Escape goes back up a step.</li>
+  </ol>
+  <h3>What works today</h3>
+  <ul class="rules">
+    <li>Five pies to start from, each slice’s amount and share in a table beside it, and 25 texts word for word, from Massachusetts Bay’s school laws of 1642 and 1647 to the Ten Commandments laws of 2024 to 2026, each with its links to the texts it drew on.</li>
+    <li><code>irie ctl schools</code>, which says where the page is on your computer, to open in a browser.</li>
   </ul>
 
   <nav class="docs-nav" aria-label="Docs">
